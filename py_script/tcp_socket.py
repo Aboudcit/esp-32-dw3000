@@ -1,10 +1,7 @@
 import socket
-import threading
 
-# ---------------- CONFIGURATION ---------------- #
-HOST = "192.168.29.64"  # Your PC's IP address
-PORT = 7007  # Must match ESP32 port
-# ----------------------------------------------- #
+HOST = "0.0.0.0"      # listen on all interfaces
+PORT = 7007           # must match ESP32
 
 server_running = True
 
@@ -27,7 +24,7 @@ def wifi_server():
                             data = conn.recv(1024)
                             if not data:
                                 break
-                            decoded = data.decode("utf-8").strip()
+                            decoded = data.decode("utf-8", errors="ignore").strip()
                             print(decoded)
                         except ConnectionResetError:
                             print("Client disconnected")
@@ -40,13 +37,7 @@ def wifi_server():
 
 if __name__ == "__main__":
     try:
-        server_thread = threading.Thread(target=wifi_server, daemon=True)
-        server_thread.start()
-
-        # Keep main thread alive until Ctrl+C
-        while True:
-            pass
-
+        wifi_server()
     except KeyboardInterrupt:
         print("\nShutting down server...")
         server_running = False

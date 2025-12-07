@@ -3,10 +3,10 @@
 #include <WiFiClient.h>
 
 // WiFi Configuration
-const char *ssid = "Sxxxxxxxx";
-const char *password = "cxxxxxxxx";
-const char *host = "192.168.xxx.xx"; // Your PC's IP address
-const int port = 7007;             // Choose a port number
+const char *ssid = "Abdalrahman ";
+const char *password = "ABOUD.toto.2099";
+const char *host = "192.168.43.73"; // Your PC's IP address
+const int port = 7007;              // Choose a port number
 WiFiClient client;
 bool wifiConnected = false;
 
@@ -15,7 +15,7 @@ bool wifiConnected = false;
 #define CHIP_SELECT_PIN 4
 
 // Scalable Anchor Configuration
-#define NUM_ANCHORS 3 // Change this to scale the system
+#define NUM_ANCHORS 1 // Change this to scale the system
 #define TAG_ID 10
 #define FIRST_ANCHOR_ID 1 // Starting ID for anchors (1, 2, 3, ...)
 
@@ -116,6 +116,10 @@ static int rx_status;
 static int tx_status;
 static int current_anchor_index = 0; // Index into anchors array
 static int curr_stage = 0;
+
+// Timeout for ranging stages
+unsigned long stage_start_ms = 0;
+const unsigned long STAGE_TIMEOUT_MS = 200; // 200 ms لكل مرحلة
 
 // Anchor data structure
 struct AnchorData
@@ -1155,7 +1159,7 @@ void DWM3000Class::calculateTXRXdiff()
     long double t_prop_cm = t_prop_ps * SPEED_OF_LIGHT;
     if (t_prop_cm >= 0)
     {
-        printDouble(t_prop_cm, 100, false);
+        DWM3000.printDouble(t_prop_cm, 100, false);
         Serial.println("cm");
     }
 }
@@ -1425,6 +1429,21 @@ void setup()
 
 void loop()
 {
+    // ===== monitor time out to each stage  =====
+    if (stage_start_ms == 0)
+    {
+        stage_start_ms = millis(); // first time in loop
+    }
+
+    if (millis() - stage_start_ms > STAGE_TIMEOUT_MS)
+    {
+        Serial.println("[WARN] Stage timeout, restarting ranging");
+        DWM3000.clearSystemStatus();
+        curr_stage = 0;            // back to stage 0
+        stage_start_ms = millis(); // reset timout
+    }
+    // =======================================
+
     AnchorData *currentAnchor = getCurrentAnchor();
     int currentAnchorId = getCurrentAnchorId();
 
@@ -1439,6 +1458,7 @@ void loop()
         DWM3000.ds_sendFrame(1);
         currentAnchor->tx = DWM3000.readTXTimestamp();
         curr_stage = 1;
+        stage_start_ms = millis(); // reset timeout
         break;
 
     case 1: // Await first response
@@ -1455,6 +1475,7 @@ void loop()
                     Serial.print(DWM3000.getSignalStrength());
                     Serial.println(" dBm");
                     curr_stage = 0;
+                    stage_start_ms = millis();
                 }
                 else if (DWM3000.ds_getStage() != 2)
                 {
@@ -1464,10 +1485,12 @@ void loop()
                     Serial.println(DWM3000.ds_getStage());
                     DWM3000.ds_sendErrorFrame();
                     curr_stage = 0;
+                    stage_start_ms = millis();
                 }
                 else
                 {
                     curr_stage = 2;
+                    stage_start_ms = millis();
                 }
             }
             else
@@ -1475,6 +1498,7 @@ void loop()
                 Serial.print("[ERROR] Receiver Error from Anchor ");
                 Serial.println(currentAnchorId);
                 DWM3000.clearSystemStatus();
+                // make timeout to end the stage
             }
         }
         break;
@@ -1488,6 +1512,7 @@ void loop()
         currentAnchor->t_replyA = currentAnchor->tx - currentAnchor->rx;
 
         curr_stage = 3;
+        stage_start_ms = millis();
         break;
 
     case 3: // Await second response
@@ -1501,11 +1526,13 @@ void loop()
                     Serial.print("[WARNING] Error frame from Anchor ");
                     Serial.println(currentAnchorId);
                     curr_stage = 0;
+                    stage_start_ms = millis();
                 }
                 else
                 {
                     currentAnchor->clock_offset = DWM3000.getRawClockOffset();
                     curr_stage = 4;
+                    stage_start_ms = millis();
                 }
             }
             else
@@ -1513,6 +1540,7 @@ void loop()
                 Serial.print("[ERROR] Receiver Error from Anchor ");
                 Serial.println(currentAnchorId);
                 DWM3000.clearSystemStatus();
+                // back to stage 0
             }
         }
         break;
@@ -1544,6 +1572,7 @@ void loop()
         // Switch to next anchor
         switchToNextAnchor();
         curr_stage = 0;
+        stage_start_ms = millis();
         break;
 
     default:
@@ -1551,6 +1580,7 @@ void loop()
         Serial.print(curr_stage);
         Serial.println("). Reverting back to stage 0");
         curr_stage = 0;
+        stage_start_ms = millis();
         break;
     }
 }
